@@ -16,7 +16,7 @@ type Item = Parser.Item & { summary?: string; 'content:encoded'?: string; 'conte
 
 const parser = new Parser<{}, Item>();
 const fullByUrl = new Map<string, string>();
-const PROMPT_V = 1;
+const PROMPT_V = 2;
 const MODEL = 'gemini-3.1-flash-lite';
 const SHORT_CHARS = 16_000;
 const SHORT_CONCURRENCY = 8;
@@ -438,7 +438,9 @@ async function gemini(prompt: string): Promise<unknown> {
 }
 
 function shortPrompt(a: Article, text: string): string {
-  return `Summarize this engineering blog post for a working engineer. Return exactly 5 bullets, each ≤25 words, concrete and specific (what they built, why, the result). \`idea\` is the single key insight in one sentence. \`tags\` must come only from this list: ${TOPIC_NAMES.join(', ')}. Only use numbers and names that appear in the text. No marketing language.\n\n${a.title}\n\n${text}`;
+  return `Explain this engineering post like the reader is 5. Everyday words, short sentences. The 5 bullets together tell the whole post, in order, so someone who never opens the article still knows what was wrong, what they did, how, what changed, and why it matters. They open the article only to go deeper.
+
+Return exactly 5 bullets, each ≤25 words. If you use a technical name from the text, say what it means in that same bullet. \`idea\` is one plain sentence with the point of the post. \`tags\` must come only from this list: ${TOPIC_NAMES.join(', ')}. Only use numbers and names that appear in the text. No marketing language.\n\n${a.title}\n\n${text}`;
 }
 
 async function shortSource(a: Article): Promise<{ text: string; thin: boolean }> {
@@ -556,11 +558,11 @@ if (process.argv.includes('--check')) {
   if (merged.length !== 21) throw new Error('no per-company cap');
   const refreshed = merge([gone], [updated], now);
   if (refreshed.length !== 1 || refreshed[0].title !== 'new title' || refreshed[0].excerpt !== 'kept') throw new Error('fresh fields win, old excerpt fills a blank');
-  const kept = { tldr: ['a', 'b', 'c', 'd', 'e'], idea: 'i', tags: ['ai'], model: 'm', v: 1 };
+  const kept = { tldr: ['a', 'b', 'c', 'd', 'e'], idea: 'i', tags: ['ai'], model: 'm', v: PROMPT_V };
   const carried = merge([{ ...gone, short: kept }], [updated], now);
   if (carried[0]?.short?.idea !== 'i') throw new Error('merge dropped short');
   const rankedShort = rankCatalog([{ ...famous, short: kept }], points);
-  if (rankedShort[0]?.short?.v !== 1) throw new Error('rank dropped short');
+  if (rankedShort[0]?.short?.v !== PROMPT_V) throw new Error('rank dropped short');
 
   const again = rankCatalog(batch, points);
   if (ranked.map((a) => a.id).join() !== again.map((a) => a.id).join()) throw new Error('same ids on a second call');
@@ -595,6 +597,7 @@ if (process.argv.includes('--check')) {
   if (needsShort({ ...post, company: 'The Daily Diff' })) throw new Error('daily diff included');
   if (needsShort({ ...post, short: { ...kept, thin: true, tries: 3 } })) throw new Error('thin cap ignored');
   if (!needsShort({ ...post, short: { ...kept, thin: true, tries: 2 } })) throw new Error('thin short not retried');
+  if (!needsShort({ ...post, short: { ...kept, v: PROMPT_V - 1 } })) throw new Error('old short kept');
   if (needsShort({ ...post, short: kept })) throw new Error('current short regenerated');
   if (!sameShorts([post], [{ ...post }])) throw new Error('unchanged catalog looks changed');
   if (sameShorts([post], [{ ...post, short: kept }])) throw new Error('new short looks unchanged');

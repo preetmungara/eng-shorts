@@ -46,7 +46,7 @@ body {
 
 .card {
   position: relative;
-  height: 100dvh;
+  min-height: 100dvh;
   scroll-snap-align: start;
   scroll-snap-stop: always;
   display: grid;
@@ -54,7 +54,6 @@ body {
   align-items: safe center;
   justify-items: center;
   padding: 4rem 1.5rem 3.25rem;
-  overflow: hidden;
   border-bottom: 1px solid var(--line);
 }
 
@@ -65,14 +64,6 @@ article.card {
 .inner {
   width: 100%;
   max-width: 40rem;
-  min-height: 0;
-  max-height: 100%;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.inner::-webkit-scrollbar {
-  display: none;
 }
 
 .meta {
@@ -417,6 +408,42 @@ dialog.you[open] {
   place-items: center;
   height: 100dvh;
   color: var(--muted);
+}
+
+/* Short windows wrap the five points past one screen. Tighten there so a card still snaps in one move. */
+@media (max-height: 800px), (max-width: 720px) {
+  .card {
+    padding: 3.25rem 1.5rem 2.4rem;
+  }
+
+  .title {
+    margin: 0.4rem 0 0.55rem;
+    font-size: clamp(1.35rem, 3.6vw, 2.15rem);
+    line-height: 1.12;
+  }
+
+  .idea {
+    font-size: clamp(0.95rem, 2vw, 1.05rem);
+    line-height: 1.35;
+  }
+
+  .tldr {
+    margin: 0.55rem 0 0;
+    font-size: 0.92rem;
+    line-height: 1.35;
+  }
+
+  .tldr li + li {
+    margin-top: 0.28rem;
+  }
+
+  .cta {
+    margin-top: 0.75rem;
+  }
+
+  .actions {
+    margin-top: 0.55rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
