@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFile, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { appendFile, readFile, writeFile, mkdir, readdir, rm } from 'node:fs/promises';
 import Parser from 'rss-parser';
 import type { Article } from '../src/types';
 import { TOPIC_NAMES } from '../src/rank';
@@ -266,6 +266,66 @@ function rankCatalog(articles: Article[], points: Map<string, number>): Article[
   return ranked;
 }
 
+// Highest-ranked posts only. 100 is enough archive for one company; Shopify was a fifth of the file.
+const CATALOG_CAP = 100;
+const DIGEST = 'The Daily Diff';
+
+function shapeCatalog(ranked: Article[]): Article[] {
+  const n = new Map<string, number>();
+  const out: Article[] = [];
+  for (const a of ranked) {
+    if (a.company === DIGEST) continue;
+    const seen = n.get(a.company) ?? 0;
+    if (seen >= CATALOG_CAP) continue;
+    n.set(a.company, seen + 1);
+    out.push(a);
+  }
+  return out;
+}
+
+function catalogOf(articles: Article[], points: Map<string, number>): Article[] {
+  return shapeCatalog(rankCatalog(articles, points));
+}
+
+function slimOf(a: Article): Article {
+  const tags = (a.short?.tags ?? a.tags)?.filter((tag) => TOPIC_NAMES.includes(tag));
+  const { short: _short, tags: _tags, ...rest } = a;
+  return tags?.length ? { ...rest, tags } : rest;
+}
+
+async function readShorts(): Promise<Map<string, NonNullable<Article['short']>>> {
+  try {
+    const data = JSON.parse(await readFile('public/shorts.json', 'utf8')) as Record<string, NonNullable<Article['short']>>;
+    return new Map(Object.entries(data));
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return new Map();
+    throw err;
+  }
+}
+
+function attach(articles: Article[], shorts: Map<string, NonNullable<Article['short']>>): Article[] {
+  return articles.map((a) => {
+    if (a.short) return a;
+    const short = shorts.get(a.id);
+    return short ? { ...a, short } : a;
+  });
+}
+
+async function writeSplit(articles: Article[]) {
+  const shorts: Record<string, NonNullable<Article['short']>> = {};
+  for (const a of articles) if (a.short) shorts[a.id] = a.short;
+  await mkdir('public/shorts', { recursive: true });
+  const existing = await readdir('public/shorts').catch(() => [] as string[]);
+  await Promise.all(existing.filter((name) => name.endsWith('.json') && !shorts[name.slice(0, -'.json'.length)]).map((name) => rm(`public/shorts/${name}`)));
+  await writeFile('public/articles.json', JSON.stringify(articles.map(slimOf)));
+  await writeFile('public/shorts.json', JSON.stringify(shorts));
+  await writeFile('public/feed.xml', atom(articles));
+  const ids = Object.keys(shorts);
+  for (let i = 0; i < ids.length; i += 64) {
+    await Promise.all(ids.slice(i, i + 64).map((id) => writeFile(`public/shorts/${id}.json`, JSON.stringify(shorts[id]))));
+  }
+}
+
 function xml(s: string): string {
   return s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 }
@@ -340,7 +400,6 @@ function wordCount(text: string): number {
 }
 
 function needsShort(a: Article): boolean {
-  if (a.company === 'The Daily Diff') return false;
   if (a.short?.thin && (a.short.tries ?? 0) >= 3) return false;
   return !a.short || a.short.v < PROMPT_V || !!a.short.thin;
 }
@@ -552,10 +611,11 @@ if (process.argv.includes('--check')) {
   const future = draft('fut', 'Wide', 'https://wide.example/fut', '2027-01-01T00:00:00.000Z');
   const updated = { ...draft('gone', 'Wide', 'https://www.wide.example/gone/', '2026-01-01T00:00:00.000Z'), title: 'new title' };
   const many = Array.from({ length: 20 }, (_, i) => draft(`w${i}`, 'Wide', `https://wide.example/w${i}`, '2026-03-01T00:00:00.000Z'));
-  const merged = rankCatalog(merge([gone, placeholder], [future, ...many], now), new Map());
+  const merged = catalogOf(merge([gone, placeholder], [future, ...many], now), new Map());
   if (!merged.some((a) => a.id === 'gone' && a.hnPoints === 300)) throw new Error('a post that left the feed stays with its points');
   if (merged.some((a) => a.id === 'ph' || a.id === 'fut')) throw new Error('placeholder and future dates drop');
-  if (merged.length !== 21) throw new Error('no per-company cap');
+  if (merged.length !== 21) throw new Error('merge dropped a post');
+  if (merge([draft('vin', 'Wide', 'https://wide.example/vin', '2006-06-01T00:00:00.000Z')], [], now).length !== 1) throw new Error('2006 post dropped');
   const refreshed = merge([gone], [updated], now);
   if (refreshed.length !== 1 || refreshed[0].title !== 'new title' || refreshed[0].excerpt !== 'kept') throw new Error('fresh fields win, old excerpt fills a blank');
   const kept = { tldr: ['a', 'b', 'c', 'd', 'e'], idea: 'i', tags: ['ai'], model: 'm', v: PROMPT_V };
@@ -594,7 +654,6 @@ if (process.argv.includes('--check')) {
 
   const post = draft('n', 'Acme', 'https://e.example/n', '2026-01-01T00:00:00.000Z');
   if (!needsShort(post)) throw new Error('missing short skipped');
-  if (needsShort({ ...post, company: 'The Daily Diff' })) throw new Error('daily diff included');
   if (needsShort({ ...post, short: { ...kept, thin: true, tries: 3 } })) throw new Error('thin cap ignored');
   if (!needsShort({ ...post, short: { ...kept, thin: true, tries: 2 } })) throw new Error('thin short not retried');
   if (!needsShort({ ...post, short: { ...kept, v: PROMPT_V - 1 } })) throw new Error('old short kept');
@@ -616,10 +675,62 @@ if (process.argv.includes('--check')) {
   if (decode('A &amp; B &#60;tag&#62; &#x22;q&#x22;') !== 'A & B <tag> "q"') throw new Error('decode');
   if (toText('<style>x</style><p>Hello&nbsp;<b>there</b></p><script>nope</script>') !== 'Hello there') throw new Error('toText');
 
+  const piled = Array.from({ length: CATALOG_CAP + 2 }, (_, i) => draft(`p${String(i).padStart(3, '0')}`, 'Shopify', `https://shop.example/${i}`, new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString()));
+  const shaped = catalogOf(piled, new Map());
+  if (shaped.length !== CATALOG_CAP) throw new Error('cap ' + shaped.length);
+  if (shaped[0]?.id !== piled[piled.length - 1]?.id) throw new Error('cap did not keep the newest');
+  if (shaped.some((a) => a.id === piled[0]?.id || a.id === piled[1]?.id)) throw new Error('cap kept the oldest');
+  const digest = { ...draft('dig', DIGEST, 'https://tdd.cat/x', '2026-06-15T00:00:00.000Z'), hnPoints: 5000 };
+  const withDigest = catalogOf([digest, piled[piled.length - 1]], new Map());
+  if (withDigest.some((a) => a.company === DIGEST)) throw new Error('digest stayed');
+  if (withDigest.length !== 1) throw new Error('digest drop removed the other post');
+  const slim = slimOf({ ...post, short: kept, tags: ['nope'] });
+  if ('short' in slim || slim.tags?.join() !== 'ai') throw new Error('slim index kept the short or dropped tags');
+  const tagged = slimOf({ ...draft('tag', 'Acme', 'https://e.example/tag', '2026-01-01T00:00:00.000Z'), tags: ['databases'] });
+  if (tagged.tags?.join() !== 'databases' || 'short' in tagged) throw new Error('slim index dropped tags');
+  let seed = 1;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  for (let trial = 0; trial < 20; trial++) {
+    const posts: Article[] = [];
+    for (let c = 0; c < 6; c++) {
+      const n = rand() % 200;
+      for (let i = 0; i < n; i++) posts.push(draft(`t${trial}-${c}-${i}`, c === 0 ? DIGEST : `Co${c}`, `https://ex.example/${trial}/${c}/${i}`, '2026-01-01T00:00:00.000Z'));
+    }
+    const out = catalogOf(posts, new Map());
+    const counts = new Map<string, number>();
+    for (const a of out) {
+      if (a.company === DIGEST) throw new Error(`digest survived trial ${trial}`);
+      const next = (counts.get(a.company) ?? 0) + 1;
+      if (next > CATALOG_CAP) throw new Error(`cap trial ${trial} ${a.company} ${next}`);
+      counts.set(a.company, next);
+    }
+  }
+  const fat = [...piled, digest];
+  const keptCount = catalogOf(merge(fat, [], now), new Map()).length;
+  if (keptCount !== CATALOG_CAP) throw new Error('shaped baseline ' + keptCount);
+  if (dropMessage(keptCount, CATALOG_CAP) !== null) throw new Error('shaped catalog looks like data loss');
+  const huge = Array.from({ length: CATALOG_CAP + 40 }, (_, i) => draft(`h${i}`, 'Shopify', `https://shop.example/h${i}`, '2026-03-01T00:00:00.000Z'));
+  const shapedHuge = catalogOf(huge, new Map()).length;
+  if (dropMessage(huge.length, shapedHuge) === null) throw new Error('raw count hid the shrink');
+  if (dropMessage(shapedHuge, shapedHuge) !== null) throw new Error('shaped catalog looks like data loss');
+
   process.exit(0);
 }
 
-const prev = await previous();
+if (process.argv.includes('--reshape')) {
+  const stored = attach(await previous(), await readShorts());
+  const articles = catalogOf(merge(stored, [], Date.now()), new Map());
+  await writeSplit(articles);
+  console.log(`reshaped ${stored.length} -> ${articles.length}`);
+  process.exit(0);
+}
+
+const prev = attach(await previous(), await readShorts());
+const missingShorts = prev.filter((a) => a.tags?.length && !a.short).length;
+if (missingShorts > 0) {
+  console.error(`refuse publish: ${missingShorts} posts have tags but no short; shorts.json did not load`);
+  process.exit(1);
+}
 const feeds: Feed[] = JSON.parse(await readFile('feeds.json', 'utf8'));
 const results = await Promise.allSettled(feeds.map(collect));
 
@@ -641,7 +752,7 @@ results.forEach((r, i) => {
 });
 
 const points = await fame(fresh);
-const articles = rankCatalog(merge(prev, fresh, Date.now()), points);
+const articles = catalogOf(merge(prev, fresh, Date.now()), points);
 
 const missing = articles.filter((a) => !a.excerpt && seen.has(urlKey(a.url)));
 for (let i = 0; i < missing.length; i += 8) {
@@ -652,7 +763,7 @@ const counts = new Map<string, number>();
 for (const a of articles) counts.set(a.excerpt, (counts.get(a.excerpt) ?? 0) + 1);
 for (const a of articles) if ((counts.get(a.excerpt) ?? 0) > 2) a.excerpt = '';
 
-const drop = dropMessage(prev.length, articles.length);
+const drop = dropMessage(catalogOf(merge(prev, [], Date.now()), new Map()).length, articles.length);
 if (drop) {
   console.error(drop);
   process.exit(1);
@@ -664,9 +775,7 @@ if (prev.length > 0 && sameShorts(prev, articles)) {
   await setChanged(false);
   console.log(`\nunchanged ${articles.length} articles, skip publish`);
 } else {
-  await mkdir('public', { recursive: true });
-  await writeFile('public/articles.json', JSON.stringify(articles));
-  await writeFile('public/feed.xml', atom(articles));
+  await writeSplit(articles);
   await setChanged(true);
   console.log(`\nwrote ${articles.length} articles to public/articles.json (${prev.length} before, ${fresh.length} from feeds)`);
 }

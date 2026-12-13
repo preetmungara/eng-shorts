@@ -92,6 +92,7 @@ export function App() {
   const [prefs, setPrefs] = useState(() => parsePrefs(localStorage.getItem(PREFS_KEY)));
   const [index, setIndex] = useState(0);
   const [limit, setLimit] = useState(BATCH);
+  const [shorts, setShorts] = useState<Record<string, Article['short'] | null>>({});
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('');
   const [prefQuery, setPrefQuery] = useState('');
@@ -101,6 +102,7 @@ export function App() {
   const searchDialog = useRef<HTMLDialogElement>(null);
   const youDialog = useRef<HTMLDialogElement>(null);
   const shown = useRef({ i: 0, ms: 0, since: performance.now() });
+  const pending = useRef(new Set<string>());
 
   useEffect(() => {
     const inline = () => JSON.parse(document.getElementById('articles-data')?.textContent || '') as Article[];
@@ -113,6 +115,30 @@ export function App() {
       })
       .catch(() => setError(true));
   }, []);
+
+  useEffect(() => {
+    if (!cards || location.protocol === 'file:') return;
+    const ids = cards
+      .slice(0, Math.min(cards.length, limit + BATCH))
+      .map((c) => c.article.id)
+      .filter((id) => !(id in shorts) && !pending.current.has(id) && !cards.some((c) => c.article.id === id && c.article.short));
+    if (!ids.length) return;
+    for (const id of ids) pending.current.add(id);
+    Promise.all(ids.map(async (id) => {
+      try {
+        const res = await fetch(`shorts/${id}.json`);
+        return [id, res.ok ? await res.json() as Article['short'] : null] as const;
+      } catch {
+        return [id, null] as const;
+      }
+    })).then((rows) => {
+      setShorts((prev) => {
+        const next = { ...prev };
+        for (const [id, short] of rows) next[id] = short;
+        return next;
+      });
+    });
+  }, [cards, limit, shorts]);
 
   const companies = useMemo(() => [...new Set(list.map((a) => a.company))].sort((a, b) => a.localeCompare(b)), [list]);
 
@@ -295,8 +321,12 @@ export function App() {
   return (
     <>
       <header class="bar">
-        <span class="brand">eng shorts</span>
+        <h1 class="brand">eng shorts</h1>
         <div class="tools">
+          <div class="where">
+            <span class="count">{Math.min(index + 1, cards.length)} / {cards.length}</span>
+            <button class="pill next" type="button" onClick={() => go(index + 1)} disabled={index >= cards.length}>Next</button>
+          </div>
           <label class="pill menu-toggle" for="feed-nav">menu</label>
           <input id="feed-nav" class="nav-check" type="checkbox" ref={nav} />
           <div class="links">
@@ -306,11 +336,11 @@ export function App() {
             <button class="pill" onClick={() => { closeNav(); savedDialog.current?.showModal(); }}>saved{saved.size ? ` ${saved.size}` : ''}</button>
           </div>
         </div>
-        {/* ponytail: hidden position is for the verify harness; the reader does not show a count */}
-        <span class="count" hidden>{Math.min(index + 1, cards.length)} / {cards.length}</span>
       </header>
       <main class="feed" ref={feed} onScroll={onScroll}>
-        {cards.slice(0, limit).map(({ article: a, why }, i) => (
+        {cards.slice(0, limit).map(({ article: a, why }, i) => {
+          const short = a.id in shorts ? shorts[a.id] : a.short;
+          return (
           <article class={read.has(a.id) ? 'card is-read' : 'card'} key={a.id} style={{ '--hue': hueOf(a.company) }}>
             <div class="inner">
               <p class="meta">
@@ -326,11 +356,11 @@ export function App() {
                   {a.title}
                 </a>
               </h2>
-              {a.short ? (
+              {short ? (
                 <div class="short">
-                  <p class="idea">{a.short.idea}</p>
+                  <p class="idea">{short.idea}</p>
                   <ul class="tldr">
-                    {a.short.tldr.map((line, i) => <li key={i}>{line}</li>)}
+                    {short.tldr.map((line, i) => <li key={i}>{line}</li>)}
                   </ul>
                 </div>
               ) : a.excerpt && <p class="excerpt">{a.excerpt}</p>}
@@ -345,7 +375,8 @@ export function App() {
               </div>
             </div>
           </article>
-        ))}
+          );
+        })}
         {limit >= cards.length && <section class="card end">
           <div class="inner">
             <h2 class="title">You're caught up.</h2>

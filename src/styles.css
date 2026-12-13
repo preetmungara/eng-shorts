@@ -37,11 +37,36 @@ body {
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   overscroll-behavior: contain;
-  scrollbar-width: none;
 }
 
-.feed::-webkit-scrollbar {
-  display: none;
+@media (max-width: 720px) {
+  .feed {
+    scrollbar-width: none;
+  }
+
+  .feed::-webkit-scrollbar {
+    display: none;
+  }
+
+  .next {
+    display: none;
+  }
+}
+
+@media (min-width: 721px) {
+  .feed {
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+
+  .feed::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .feed::-webkit-scrollbar-thumb {
+    background: var(--muted);
+    border-radius: 999px;
+  }
 }
 
 .card {
@@ -172,8 +197,20 @@ article.card {
 }
 
 .brand {
+  font-size: inherit;
   font-weight: 700;
   color: var(--fg);
+  white-space: nowrap;
+}
+
+.where {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -182,6 +219,7 @@ article.card {
   pointer-events: auto;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
 }
 
 .menu-toggle {

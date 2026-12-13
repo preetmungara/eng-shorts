@@ -70,6 +70,14 @@ const fromShort = topicsOf({
 });
 if (fromShort.join() !== 'mobile') throw new Error('short tags ignored');
 
+const fromTags = topicsOf({
+  title: 'How we migrated Postgres with zero downtime',
+  excerpt: '',
+  company: '',
+  tags: ['mobile'],
+});
+if (fromTags.join() !== 'mobile') throw new Error('index tags ignored');
+
 const many = Array.from({ length: 40 }, (_, i) => {
   const names = ['ai', 'infra', 'performance', 'search', 'dataeng', 'security', 'databases', 'reliability', 'distributed', 'observability', 'mobile', 'devprod', 'languages', 'networking', 'frontend'];
   return art(`a${i}`, `C${i % 7}`, iso(NOW - (i % 11) * DAY_MS), [names[i % names.length]], i % 5 === 0 ? 80 : undefined);
@@ -249,4 +257,33 @@ const signals: [number, number | null][] = [
 for (const [ms, want] of signals) {
   const got = signalOf(ms);
   if (got !== want) throw new Error(`signalOf(${ms}) is ${String(got)}`);
+}
+
+function mulberry(seed: number) {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+const companies = ['A', 'B', 'C', 'D', 'E'];
+const topicNames = Object.keys(WORD);
+for (let trial = 1; trial <= 30; trial++) {
+  const rnd = mulberry(trial);
+  const posts: Article[] = [];
+  for (let i = 0; i < 36; i++) {
+    const topics = rnd() < 0.2 ? [] : [topicNames[Math.floor(rnd() * topicNames.length)]];
+    posts.push(art(`p${trial}-${i}`, companies[Math.floor(rnd() * companies.length)], iso(NOW - Math.floor(rnd() * 30) * DAY_MS), topics, rnd() < 0.3 ? Math.floor(rnd() * 400) : undefined));
+  }
+  const read = new Set(posts.filter(() => rnd() < 0.25).map((a) => a.id));
+  const mutedCo = companies[Math.floor(rnd() * companies.length)];
+  const prefs = { follow: [] as string[], mute: [`c:${mutedCo}`] };
+  const once = rankFeed(posts, taste('prop' + trial), read, NOW, DAY, prefs);
+  const twice = rankFeed(posts, taste('prop' + trial), read, NOW, DAY, prefs);
+  if (ids(once) !== ids(twice)) throw new Error(`seed ${trial} not stable`);
+  const live = posts.filter((a) => a.company !== mutedCo);
+  if (once.length !== live.length || new Set(once.map((c) => c.article.id)).size !== once.length) throw new Error(`seed ${trial} is not a permutation`);
+  for (const c of once) if (c.article.company === mutedCo) throw new Error(`seed ${trial} mute leak`);
+  const tail = live.filter((a) => read.has(a.id)).map((a) => a.id);
+  const unreadCount = live.length - tail.length;
+  if (once.slice(0, unreadCount).some((c) => read.has(c.article.id))) throw new Error(`seed ${trial} read in head`);
+  if (once.slice(unreadCount).map((c) => c.article.id).join() !== tail.join()) throw new Error(`seed ${trial} read tail`);
 }

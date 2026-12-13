@@ -33,7 +33,10 @@ jobs:
       - run: npm run check
       - id: pages
         uses: actions/configure-pages@v6
-      - run: mkdir -p public && curl -fsSL "${{ steps.pages.outputs.base_url }}/articles.json" -o public/articles.json
+      - run: |
+          mkdir -p public
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/articles.json" -o public/articles.json
+          curl -fsSL "${{ steps.pages.outputs.base_url }}/shorts.json" -o public/shorts.json || rm -f public/shorts.json
       - id: collect
         run: npm run collect
         env:

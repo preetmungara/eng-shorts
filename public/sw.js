@@ -2,16 +2,18 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          e.waitUntil(caches.open('eng-shorts').then((c) => c.put(req, copy)));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req).then((hit) => hit ?? Response.error())),
-  );
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/sw.js')) return;
+  const cachePromise = caches.open('eng-shorts');
+  const networkPromise = cachePromise.then(async (cache) => {
+    try {
+      const res = await fetch(req);
+      if (res.ok) await cache.put(req, res.clone());
+      return res;
+    } catch {
+      return null;
+    }
+  });
+  e.waitUntil(networkPromise.then(() => {}));
+  e.respondWith(cachePromise.then((cache) => cache.match(req)).then((hit) => hit || networkPromise.then((res) => res ?? Response.error())));
 });

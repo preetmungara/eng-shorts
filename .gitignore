@@ -2,4 +2,6 @@ node_modules
 dist
 public/articles.json
 public/feed.xml
+public/shorts.json
+public/shorts/
 .cursor/skills/verify-eng-shorts/artifacts/

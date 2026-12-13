@@ -1,16 +1,16 @@
 # Move between posts
 
-The reader shows one post at a time. Arrow keys, Page Up and Page Down, and `j` / `k` move to the next or previous post. The hidden position string follows.
+The reader shows one post at a time. Arrow keys, Page Up and Page Down, `j` / `k`, and the header Next button move to the next or previous post. The header count follows.
 
 ## Sub-features
 
-- `move-next` advances one post and updates the count.
+- `move-next` advances one post and updates the count. The header Next button does the same on a wide window.
 - `move-prev` returns to the previous post.
 - `move-stay` leaves the count at `1 / N` when moving up from the first post.
 
 ## How to get to it (user POV)
 
-- Press `ArrowDown`, `j`, or `PageDown` to move forward.
+- Press `ArrowDown`, `j`, or `PageDown`, or choose `Next` in the header, to move forward.
 - Press `ArrowUp`, `k`, or `PageUp` to move back.
 - The hint `↑ ↓ to move · Enter to open` describes the same keys. It is not a control.
 
@@ -27,6 +27,7 @@ Preconditions:
 - **Previous, k.** Press `k`. Run `node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key k`. The count is `1 / N`.
 - **Stay at the top.** Press Up on the first card. Run `node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key ArrowUp`. The count stays `1 / N`.
 - **Page keys.** From the first card, run `node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key PageDown` and expect `2 / N`, then `node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key PageUp` and expect `1 / N`.
+- **Next, button.** On a wide window, choose `Next`. Run `node .cursor/skills/verify-eng-shorts/harness.mjs browser click --selector "button.next"`. The printed count is `2 / N`.
 - **Proof.** After a forward move, run `node .cursor/skills/verify-eng-shorts/harness.mjs browser snapshot --path .cursor/skills/verify-eng-shorts/artifacts/move/second.txt` and `node .cursor/skills/verify-eng-shorts/harness.mjs browser screenshot --path .cursor/skills/verify-eng-shorts/artifacts/move/second.png`. The count line is `2 / N` and the title is a title from `/articles.json` other than the first card's.
 
 ## Gotchas
