@@ -209,11 +209,6 @@ article.card {
   gap: 0.5rem;
 }
 
-.count {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .tools {
   position: relative;
   pointer-events: auto;
@@ -435,7 +430,7 @@ dialog.you[open] {
   pointer-events: none;
 }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .hint {
     display: none;
   }

@@ -4,4 +4,5 @@ public/articles.json
 public/feed.xml
 public/shorts.json
 public/shorts/
+data/shorts.json
 .cursor/skills/verify-eng-shorts/artifacts/

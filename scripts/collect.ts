@@ -17,6 +17,7 @@ type Item = Parser.Item & { summary?: string; 'content:encoded'?: string; 'conte
 const parser = new Parser<{}, Item>();
 const fullByUrl = new Map<string, string>();
 const PROMPT_V = 2;
+const CHECKPOINT = 'data/shorts.json';
 const MODEL = 'gemini-3.1-flash-lite';
 const SHORT_CHARS = 16_000;
 const SHORT_CONCURRENCY = 8;
@@ -88,7 +89,7 @@ async function pageDate(url: string): Promise<number> {
   }
 }
 
-const MIXED = new Set(['OpenAI', 'Stripe', 'Cloudflare', 'Discord', 'Figma', 'Hugging Face', 'Nvidia', 'Twilio', 'Docker', 'HashiCorp', 'PlanetScale', 'Supabase', 'Sentry', 'Duolingo', 'AWS News', 'Auth0', 'Cloudera', 'Confluent', 'Databricks', 'Elastic', 'Grafana Labs', 'Heroku', 'HubSpot', 'Okta', 'Postman', 'Red Hat', 'Salesforce', 'Stack Overflow', 'Timescale', 'Zoom', 'eBay']);
+const MIXED = new Set(['OpenAI', 'Stripe', 'Cloudflare', 'Figma', 'Hugging Face', 'Nvidia', 'Twilio', 'Docker', 'HashiCorp', 'PlanetScale', 'Supabase', 'Sentry', 'Duolingo', 'AWS News', 'Auth0', 'Cloudera', 'Databricks', 'Elastic', 'Grafana Labs', 'Heroku', 'HubSpot', 'Okta', 'Postman', 'Red Hat', 'Salesforce', 'Stack Overflow', 'Timescale']);
 
 const HARD_BLOCK = /\b(webinar|white ?paper|e-?book|customer stor\w*|case stud\w*|press release|we'?re hiring|now hiring|join us at|acqui(?:res?|sition)|funding round|named (?:a |the )?leader|magic quadrant|book a demo|register now|remarks|keynote|fireside chat)\b/i;
 const MARKETING = /\b(announc\w*|introduc\w*|launch\w*|now available|generally available|new features?|product updates?|pricing|partners?\w*|integrat\w+ with|market\w*|industry|trends?|survey|customers?|business|growth|event|conference|summit|meetup|podcast|celebrat\w*|award\w*|roadmap)\b/i;
@@ -294,13 +295,16 @@ function slimOf(a: Article): Article {
 }
 
 async function readShorts(): Promise<Map<string, NonNullable<Article['short']>>> {
-  try {
-    const data = JSON.parse(await readFile('public/shorts.json', 'utf8')) as Record<string, NonNullable<Article['short']>>;
-    return new Map(Object.entries(data));
-  } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return new Map();
-    throw err;
+  for (const path of [CHECKPOINT, 'public/shorts.json']) {
+    try {
+      const data = JSON.parse(await readFile(path, 'utf8')) as Record<string, NonNullable<Article['short']>>;
+      return new Map(Object.entries(data));
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') continue;
+      throw err;
+    }
   }
+  return new Map();
 }
 
 function attach(articles: Article[], shorts: Map<string, NonNullable<Article['short']>>): Article[] {
@@ -315,10 +319,12 @@ async function writeSplit(articles: Article[]) {
   const shorts: Record<string, NonNullable<Article['short']>> = {};
   for (const a of articles) if (a.short) shorts[a.id] = a.short;
   await mkdir('public/shorts', { recursive: true });
+  await mkdir('data', { recursive: true });
   const existing = await readdir('public/shorts').catch(() => [] as string[]);
   await Promise.all(existing.filter((name) => name.endsWith('.json') && !shorts[name.slice(0, -'.json'.length)]).map((name) => rm(`public/shorts/${name}`)));
   await writeFile('public/articles.json', JSON.stringify(articles.map(slimOf)));
-  await writeFile('public/shorts.json', JSON.stringify(shorts));
+  await writeFile(CHECKPOINT, JSON.stringify(shorts));
+  await rm('public/shorts.json', { force: true });
   await writeFile('public/feed.xml', atom(articles));
   const ids = Object.keys(shorts);
   for (let i = 0; i < ids.length; i += 64) {
@@ -713,6 +719,7 @@ if (process.argv.includes('--check')) {
   const shapedHuge = catalogOf(huge, new Map()).length;
   if (dropMessage(huge.length, shapedHuge) === null) throw new Error('raw count hid the shrink');
   if (dropMessage(shapedHuge, shapedHuge) !== null) throw new Error('shaped catalog looks like data loss');
+  if (CHECKPOINT !== 'data/shorts.json') throw new Error('checkpoint would ship with the site');
 
   process.exit(0);
 }

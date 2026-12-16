@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SYNC = '1b4e6340283d9b77a8838d0f98aa7301a89fc4b0';
-const SOURCE = '100dd48addad7bc4';
+const SOURCE = 'a66d1766d35b6b55';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const collectPath = path.join(repo, 'scripts', 'collect.ts');
 

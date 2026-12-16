@@ -384,15 +384,15 @@ async function serve() {
   async function checkStart(cdpClient) {
     const state = await pageState(cdpClient);
     const served = await (await fetch(`http://127.0.0.1:${port}/articles.json`)).json();
-    const expectedCount = `1 / ${served.length}`;
     const problems = [];
     if (state.brand !== 'eng shorts') problems.push(`brand is ${JSON.stringify(state.brand)}`);
-    if (state.count !== expectedCount) problems.push(`count is ${JSON.stringify(state.count)}, want ${expectedCount}`);
+    if (state.count) problems.push(`header count is ${JSON.stringify(state.count)}`);
     if (state.status) problems.push(`status is ${JSON.stringify(state.status)}`);
     // The reader personalizes its order, so the open card is checked against the catalog by title, not by position.
     const servedCard = served.find((a) => a.title === state.title);
     if (!servedCard) problems.push(`open title is ${JSON.stringify(state.title)}, which is not in articles.json`);
     else if (servedCard.company !== state.company) problems.push(`open company is ${JSON.stringify(state.company)}, want ${JSON.stringify(servedCard.company)}`);
+    else if (servedCard.date < '2020-01-01') problems.push(`pre-2020 post ${servedCard.date} is in the default feed`);
     if (problems.length) throw new Error(problems.join('; '));
     return { brand: state.brand, count: state.count, title: state.title, company: state.company, articles: served.length };
   }
@@ -428,7 +428,7 @@ async function doctor() {
     process.exit(1);
   }
   const live = await call('check-start');
-  console.log(`doctor ok url=http://127.0.0.1:${state.port} pid=${state.pid} articles=${catalog.length} count=${live.count} title=${live.title}`);
+  console.log(`doctor ok url=http://127.0.0.1:${state.port} pid=${state.pid} articles=${catalog.length} count=${live.count || '-'} title=${live.title}`);
 }
 
 async function browser(argv) {
@@ -437,7 +437,7 @@ async function browser(argv) {
   if (sub === 'check-start') {
     const live = await call('check-start');
     console.log(`brand ${live.brand}`);
-    console.log(`count ${live.count}`);
+    console.log(`count ${live.count || '-'}`);
     console.log(`company ${live.company}`);
     console.log(`title ${live.title}`);
     return;
@@ -451,13 +451,13 @@ async function browser(argv) {
   if (sub === 'click') {
     if (!opt.selector) throw new Error('click needs --selector');
     const out = await call('click', { selector: opt.selector });
-    console.log(`count ${out.count} read ${out.read} readTag ${out.readTag || ''} ids ${out.ids}`);
+    console.log(`count ${out.count || '-'} read ${out.read} readTag ${out.readTag || ''} ids ${out.ids}`);
     return;
   }
   if (sub === 'press') {
     if (!opt.key) throw new Error('press needs --key');
     const out = await call('press', { key: opt.key });
-    console.log(`count ${out.count} title ${out.title}`);
+    console.log(`count ${out.count || '-'} title ${out.title}`);
     return;
   }
   if (sub === 'eval') {

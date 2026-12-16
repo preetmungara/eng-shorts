@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { LESS, OPEN, TOPIC_NAMES, learn, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf, type Prefs, type Ranked } from './rank';
+import { LESS, OPEN, TOPIC_NAMES, inDefaultFeed, learn, mergeSync, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf, type Prefs, type Ranked } from './rank';
+import { packSync, unpackSync } from './sync';
 import type { Article } from './types';
 
 const READ_KEY = 'read-ids';
@@ -78,9 +79,29 @@ function closeOnBackdrop(e: MouseEvent) {
   if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close();
 }
 
-function stringIds(v: unknown): string[] {
-  if (!Array.isArray(v) || v.some((id) => typeof id !== 'string')) throw new Error('bad ids');
-  return v;
+function feedOf(articles: Article[]): Article[] {
+  return articles.filter((a) => inDefaultFeed(a.date));
+}
+
+async function loadCatalog(): Promise<Article[]> {
+  if (location.protocol === 'file:') return JSON.parse(document.getElementById('articles-data')?.textContent || '') as Article[];
+  const r = await fetch('articles.json');
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json() as Promise<Article[]>;
+}
+
+async function takeSync(): Promise<'none' | 'bad' | { prefs: Prefs; saved: string[] }> {
+  const payload = location.hash.startsWith('#sync=') ? location.hash.slice('#sync='.length) : '';
+  if (!payload) return 'none';
+  const incoming = await unpackSync(payload);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!incoming) return 'bad';
+  const merged = mergeSync({ taste, prefs: parsePrefs(localStorage.getItem(PREFS_KEY)), saved: [...loadIds(SAVED_KEY)] }, incoming);
+  taste = merged.taste;
+  localStorage.setItem(TASTE_KEY, JSON.stringify(taste));
+  localStorage.setItem(PREFS_KEY, JSON.stringify(merged.prefs));
+  localStorage.setItem(SAVED_KEY, JSON.stringify(merged.saved));
+  return { prefs: merged.prefs, saved: merged.saved };
 }
 
 export function App() {
@@ -96,6 +117,7 @@ export function App() {
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('');
   const [prefQuery, setPrefQuery] = useState('');
+  const [syncHref, setSyncHref] = useState('');
   const feed = useRef<HTMLElement>(null);
   const nav = useRef<HTMLInputElement>(null);
   const savedDialog = useRef<HTMLDialogElement>(null);
@@ -104,17 +126,53 @@ export function App() {
   const shown = useRef({ i: 0, ms: 0, since: performance.now() });
   const pending = useRef(new Set<string>());
 
-  useEffect(() => {
-    const inline = () => JSON.parse(document.getElementById('articles-data')?.textContent || '') as Article[];
-    const load = location.protocol === 'file:' ? Promise.resolve().then(inline) : fetch('articles.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<Article[]>; });
-    load
-      .then((list: Article[]) => {
-        setList(list);
-        setCards(rankFeed(list, taste, loadIds(READ_KEY), Date.now(), dayKey(Date.now()), prefs));
-        shown.current.since = performance.now();
+  const refreshSync = () => {
+    packSync(taste, parsePrefs(localStorage.getItem(PREFS_KEY)), [...loadIds(SAVED_KEY)])
+      .then((payload) => {
+        const url = new URL(location.href);
+        url.hash = `sync=${payload}`;
+        setSyncHref(url.href);
       })
-      .catch(() => setError(true));
+      .catch(() => setSyncHref(''));
+  };
+
+  useEffect(() => {
+    let cancel = false;
+    (async () => {
+      const taken = await takeSync();
+      if (cancel) return;
+      if (taken === 'bad') alert("That sync link didn't work.");
+      try {
+        const list = await loadCatalog();
+        if (cancel) return;
+        const p = parsePrefs(localStorage.getItem(PREFS_KEY));
+        setList(list);
+        setPrefs(p);
+        setSaved(loadIds(SAVED_KEY));
+        setCards(rankFeed(feedOf(list), taste, loadIds(READ_KEY), Date.now(), dayKey(Date.now()), p));
+        shown.current.since = performance.now();
+        refreshSync();
+      } catch {
+        if (!cancel) setError(true);
+      }
+    })();
+    return () => { cancel = true; };
   }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      takeSync().then((taken) => {
+        if (taken === 'none') return;
+        if (taken === 'bad') { alert("That sync link didn't work."); return; }
+        setPrefs(taken.prefs);
+        setSaved(new Set(taken.saved));
+        setCards(rankFeed(feedOf(list), taste, read, Date.now(), dayKey(Date.now()), taken.prefs));
+        refreshSync();
+      });
+    };
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, [list, read]);
 
   useEffect(() => {
     if (!cards || location.protocol === 'file:') return;
@@ -151,7 +209,7 @@ export function App() {
   }, [list, query, topic]);
 
   const reorder = (p: Prefs) => {
-    setCards(rankFeed(list, taste, read, Date.now(), dayKey(Date.now()), p));
+    setCards(rankFeed(feedOf(list), taste, read, Date.now(), dayKey(Date.now()), p));
     setLimit(BATCH);
     shown.current = { i: 0, ms: 0, since: performance.now() };
     setIndex(0);
@@ -180,42 +238,16 @@ export function App() {
     setPrefs(next);
     localStorage.setItem(PREFS_KEY, JSON.stringify(next));
     reorder(next);
+    refreshSync();
   };
 
   const resetTaste = () => {
-    if (!confirm('Forget everything the feed has learned from your reading? Follows and mutes stay.')) return;
+    if (!confirm('Forget what the feed learned from your reading? Follows, mutes, and saved posts stay.')) return;
     taste = { ...taste, at: Date.now(), w: {} };
     settled.clear();
     localStorage.setItem(TASTE_KEY, JSON.stringify(taste));
     reorder(prefs);
-  };
-
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify({ read: [...read], saved: [...saved], taste, prefs })], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `eng-shorts-${dayKey(Date.now())}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const importData = async (e: Event) => {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (!file) return;
-    try {
-      const data = JSON.parse(await file.text());
-      const nextRead = stringIds(data.read);
-      const nextSaved = stringIds(data.saved);
-      const nextTaste = parseTaste(JSON.stringify(data.taste ?? null), Date.now(), newId);
-      const nextPrefs = parsePrefs(JSON.stringify(data.prefs ?? null));
-      localStorage.setItem(READ_KEY, JSON.stringify(nextRead));
-      localStorage.setItem(SAVED_KEY, JSON.stringify(nextSaved));
-      localStorage.setItem(TASTE_KEY, JSON.stringify(nextTaste));
-      localStorage.setItem(PREFS_KEY, JSON.stringify(nextPrefs));
-      location.reload();
-    } catch {
-      alert("That file isn't an Eng Shorts export.");
-    }
+    refreshSync();
   };
 
   useEffect(() => {
@@ -253,6 +285,7 @@ export function App() {
     }
     setSaved(next);
     localStorage.setItem(SAVED_KEY, JSON.stringify([...next]));
+    refreshSync();
   };
 
   const less = (a: Article, i: number) => {
@@ -324,7 +357,6 @@ export function App() {
         <h1 class="brand">eng shorts</h1>
         <div class="tools">
           <div class="where">
-            <span class="count">{Math.min(index + 1, cards.length)} / {cards.length}</span>
             <button class="pill next" type="button" onClick={() => go(index + 1)} disabled={index >= cards.length}>Next</button>
           </div>
           <label class="pill menu-toggle" for="feed-nav">menu</label>
@@ -332,7 +364,7 @@ export function App() {
           <div class="links">
             <a class="pill" href="feed.xml" title="Subscribe in a feed reader">rss</a>
             <button class="pill" onClick={() => { closeNav(); searchDialog.current?.showModal(); }}>search</button>
-            <button class="pill" onClick={() => { closeNav(); youDialog.current?.showModal(); }}>you</button>
+            <button class="pill" onClick={() => { closeNav(); refreshSync(); youDialog.current?.showModal(); }}>you</button>
             <button class="pill" onClick={() => { closeNav(); savedDialog.current?.showModal(); }}>saved{saved.size ? ` ${saved.size}` : ''}</button>
           </div>
         </div>
@@ -381,7 +413,7 @@ export function App() {
           <div class="inner">
             <h2 class="title">You're caught up.</h2>
             <p class="excerpt">
-              That's every post in the catalog. You opened {cards.filter((c) => read.has(c.article.id)).length}. Go finish one of them instead of
+              That's every post since 2020. You opened {cards.filter((c) => read.has(c.article.id)).length}. Go finish one of them instead of
               scrolling more.
             </p>
             <button class="cta" onClick={() => go(0)}>
@@ -403,7 +435,7 @@ export function App() {
         <ul>
           {results.slice(0, MAX_RESULTS).map((a) => (
             <li key={a.id} style={{ '--hue': hueOf(a.company) }}>
-              <a href={a.url} onClick={(e) => { e.preventDefault(); show(a); }}>{a.title}</a>
+              <a href={a.url} target="_blank" rel="noopener" onClick={(e) => { if ((cards?.findIndex((c) => c.article.id === a.id) ?? -1) < 0) return; e.preventDefault(); show(a); }}>{a.title}</a>
               <span class="company">{a.company}</span>
               <button class="pill" aria-pressed={saved.has(a.id)} onClick={() => toggleSave(a)}>{saved.has(a.id) ? '★ Saved' : '☆ Save'}</button>
             </li>
@@ -415,7 +447,7 @@ export function App() {
       </dialog>
       <dialog class="saved you" ref={youDialog} onClick={closeOnBackdrop} onClose={() => setPrefQuery('')}>
         <h2>You</h2>
-        <p class="excerpt">Follow puts a topic or company at full taste. Mute hides it from the feed.</p>
+        <p class="excerpt">Follow shows more from a topic or company. Mute hides it from the feed.</p>
         <div class="search">
           <input type="search" placeholder="Filter topics and companies" value={prefQuery} onInput={(e) => setPrefQuery(e.currentTarget.value)} aria-label="Filter topics and companies" autocomplete="off" />
         </div>
@@ -436,15 +468,11 @@ export function App() {
             </section>
           ))}
         </div>
-        <h3>Your data</h3>
-        <p class="excerpt">Everything lives in this browser. Export it to move to another device.</p>
+        <h3>Another device</h3>
+        <p class="excerpt">This link carries what you follow, what you hide, what you've saved, and what the feed has learned. Open it there to merge that in.</p>
         <div class="row">
-          <button class="pill" onClick={exportData}>Export</button>
-          <label class="pill">
-            Import
-            <input type="file" accept="application/json,.json" hidden onChange={importData} />
-          </label>
-          <button class="pill" onClick={resetTaste}>Reset learned taste</button>
+          {syncHref ? <a class="pill" href={syncHref}>Sync to another device</a> : <span class="pill">Sync to another device</span>}
+          <button class="pill" onClick={resetTaste}>Clear what the feed learned</button>
           <form method="dialog">
             <button class="pill" autofocus>Close</button>
           </form>

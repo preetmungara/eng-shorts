@@ -33,10 +33,20 @@ jobs:
       - run: npm run check
       - id: pages
         uses: actions/configure-pages@v6
+      # ponytail: actions cache, data branch if a run starts with no checkpoint
+      - uses: actions/cache@v4
+        with:
+          path: data/shorts.json
+          key: shorts-checkpoint-${{ github.run_id }}
+          restore-keys: |
+            shorts-checkpoint-
       - run: |
-          mkdir -p public
+          mkdir -p public data
           curl -fsSL "${{ steps.pages.outputs.base_url }}/articles.json" -o public/articles.json
-          curl -fsSL "${{ steps.pages.outputs.base_url }}/shorts.json" -o public/shorts.json || rm -f public/shorts.json
+          if [ ! -s data/shorts.json ]; then
+            curl -fsSL "${{ steps.pages.outputs.base_url }}/shorts.json" -o data/shorts.json || rm -f data/shorts.json
+          fi
+          rm -f public/shorts.json
       - id: collect
         run: npm run collect
         env:

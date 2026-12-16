@@ -1,5 +1,6 @@
 import type { Article } from './types';
-import { LESS, OPEN, learn, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf } from './rank';
+import { LESS, OPEN, inDefaultFeed, learn, mergeSync, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf } from './rank';
+import { packSync, unpackSync } from './sync';
 import type { Taste } from './rank';
 
 const NOW = Date.parse('2026-11-12T05:00:00Z');
@@ -287,3 +288,19 @@ for (let trial = 1; trial <= 30; trial++) {
   if (once.slice(0, unreadCount).some((c) => read.has(c.article.id))) throw new Error(`seed ${trial} read in head`);
   if (once.slice(unreadCount).map((c) => c.article.id).join() !== tail.join()) throw new Error(`seed ${trial} read tail`);
 }
+
+if (inDefaultFeed('2019-12-31T00:00:00.000Z')) throw new Error('2019 is in the default feed');
+if (!inDefaultFeed('2020-01-01T00:00:00.000Z')) throw new Error('2020 left the default feed');
+
+const localBag = { taste: taste('device', { 't:ai': 1, 'c:Stripe': -0.2 }), prefs: { follow: ['t:ai'], mute: [] }, saved: ['a'] };
+const incomingBag = { taste: taste('other', { 't:ai': 2, 't:infra': 0.4 }), prefs: { follow: ['c:Netflix'], mute: ['t:ai'] }, saved: ['b'] };
+const merged = mergeSync(localBag, incomingBag);
+if (merged.taste.id !== 'device') throw new Error('sync replaced the device id');
+if (merged.taste.w['t:ai'] !== 2 || merged.taste.w['t:infra'] !== 0.4 || merged.taste.w['c:Stripe'] !== -0.2) throw new Error('sync dropped a stronger weight');
+if (merged.prefs.follow.includes('t:ai') || !merged.prefs.mute.includes('t:ai') || !merged.prefs.follow.includes('c:Netflix')) throw new Error('sync mute did not win');
+if (merged.saved.join() !== 'a,b') throw new Error('sync saved ' + merged.saved.join());
+
+const packed = await packSync(localBag.taste, localBag.prefs, localBag.saved);
+const unpacked = await unpackSync(packed);
+if (!unpacked || unpacked.saved.join() !== 'a' || unpacked.prefs.follow.join() !== 't:ai' || unpacked.taste.w['t:ai'] !== 1) throw new Error('sync link did not round-trip');
+if (await unpackSync('nope')) throw new Error('bad sync link accepted');

@@ -8,7 +8,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - The reader is at `http://127.0.0.1:4173` unless `VERIFY_PORT` is set.
 - `public/articles.json` is a non-empty array, served unchanged as `/articles.json`.
 - The Edge profile in the run directory (`%TEMP%\\eng-shorts-verify`, or `VERIFY_HOME`) starts with no `read-ids` entry. The run directory is outside the repo.
-- Run `node .cursor/skills/verify-eng-shorts/harness.mjs doctor` and require a live pid, that URL, and a count of `1 / N`.
+- Run `node .cursor/skills/verify-eng-shorts/harness.mjs doctor` and require a live pid, that URL, and `count=-`. The header has no position counter.
 - Never drive a Vite process this run did not start. A second run needs `VERIFY_PORT` and `VERIFY_HOME`.
 
 ## Driving conventions
@@ -40,7 +40,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Browse the feed](./browse-feed.md) covers the first card, the header position, and a failed catalog load.
+- [Browse the feed](./browse-feed.md) covers the first card, the header without a position counter, and a failed catalog load.
 - [Move between posts](./move-between-posts.md) covers the next and previous keys and the top boundary.
 - [Mark a post read](./mark-read.md) covers the title link, the read tag, and `read-ids`.
 - [Caught up](./caught-up.md) covers the end card and Back to top.

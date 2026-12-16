@@ -31,7 +31,7 @@ The harness turns on `prefers-reduced-motion` before the app loads. The reader r
 node .cursor/skills/verify-eng-shorts/harness.mjs doctor
 ```
 
-Read-only. It checks that the recorded pid is alive, that the port serves `<title>Eng Shorts</title>`, that `/articles.json` is a non-empty array, and that the open page shows brand `eng shorts` and the first served title. Count `1 / N` is in the header. There is no auth to check. Run this first whenever the page looks wrong. Do not drive an instance that fails doctor.
+Read-only. It checks that the recorded pid is alive, that the port serves `<title>Eng Shorts</title>`, that `/articles.json` is a non-empty array, and that the open page shows brand `eng shorts` and a served title from 2020 or later. The header has no position counter, so `count` prints as `-`. There is no auth to check. Run this first whenever the page looks wrong. Do not drive an instance that fails doctor.
 
 ## Drive
 
@@ -40,7 +40,6 @@ Commands below assume the working directory is the repo root. Selectors are from
 ```
 node .cursor/skills/verify-eng-shorts/harness.mjs browser check-start
 node .cursor/skills/verify-eng-shorts/harness.mjs browser text --selector ".brand"
-node .cursor/skills/verify-eng-shorts/harness.mjs browser text --selector ".count"
 node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key ArrowDown
 node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key j
 node .cursor/skills/verify-eng-shorts/harness.mjs browser press --key ArrowUp
@@ -52,7 +51,7 @@ node .cursor/skills/verify-eng-shorts/harness.mjs browser snapshot --path .curso
 node .cursor/skills/verify-eng-shorts/harness.mjs browser screenshot --path .cursor/skills/verify-eng-shorts/artifacts/browse-feed/feed.png
 ```
 
-`check-start` exits non-zero when the open card disagrees with the served `articles.json`. `press` accepts `ArrowDown`, `ArrowUp`, `PageDown`, `PageUp`, `j`, `k`, and `Enter`. Trimmed `.count` text is the header position. The raw DOM text has surrounding whitespace.
+`check-start` exits non-zero when the open card disagrees with the served `articles.json`, when a `.count` is on screen, or when that card is from before 2020. `press` accepts `ArrowDown`, `ArrowUp`, `PageDown`, `PageUp`, `j`, `k`, and `Enter`. The printed title is the open card. `count -` means the header has no position counter.
 
 Follow `features/` for the full journeys. Keyboard keys and the title link are the user controls. Do not set React state or write `localStorage` except by those controls.
 
@@ -60,11 +59,11 @@ Follow `features/` for the full journeys. Keyboard keys and the title link are t
 
 Write proof under `.cursor/skills/verify-eng-shorts/artifacts/<feature>/`. Cleanup does not delete that directory.
 
-A proof of the feed shows the check-start stdout (brand, count, title, company) plus `feed.txt` and `feed.png` taken while that card is on screen. The screenshot is the Edge rendering of the reader. The snapshot records brand, count, company, title, and read state. Compare the title and company to `/articles.json`, not to a remembered string.
+A proof of the feed shows the check-start stdout (brand, count `-`, title, company) plus `feed.txt` and `feed.png` taken while that card is on screen. The screenshot is the Edge rendering of the reader. The snapshot records brand, an empty count, company, title, and read state. Compare the title and company to `/articles.json`, not to a remembered string.
 
 Mark-read proof needs both the `read` tag on the card and the `read-ids` value containing that article's id. The title link opens the publisher in a new tab. Do not treat that third-party page as evidence, and do not need it to load.
 
-Caught-up proof needs the heading `You're caught up.` and, after Back to top, count `1 / N` again.
+Caught-up proof needs the heading `You're caught up.` and, after Back to top, the first card's title again.
 
 Do not run `npm run collect` to refresh the catalog during a proof. It writes `public/articles.json` from the network. The dev server does not skip that file.
 

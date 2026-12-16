@@ -2,9 +2,9 @@
 
 Scroll through recent posts from engineering blogs, one card at a time.
 
-Each card shows the company, title, a short excerpt, and a link to the full post. `Save` keeps a post in the `saved` list for later, and `Less like this` steers the feed away from similar posts. `search` finds posts by word, company, or topic and lists the newest 50 matches. `you` lets you follow or mute topics and companies. A filter at the top of that panel narrows the list as you type, and closing the panel clears it. The same panel resets what the feed learned and exports or imports your data as a JSON file, so you can move devices. Export, import, and reset stay on screen while the topic and company list scrolls. Read and saved posts are remembered in your browser (`localStorage`). Nothing is stored on a server.
+Each card shows the company, title, a short excerpt, and a link to the full post. `Save` keeps a post in the `saved` list for later, and `Less like this` steers the feed away from similar posts. `search` finds posts by word, company, or topic and lists the newest 50 matches. `you` lets you follow or mute topics and companies. A filter at the top of that panel narrows the list as you type, and closing the panel clears it. The same panel clears what the feed learned. Sync to another device is a link: it packs follows, mutes, saved posts, and what the feed learned into the URL, and opening that link merges them in. Clear and sync stay on screen while the topic and company list scrolls. Read and saved posts are remembered in your browser (`localStorage`). Nothing is stored on a server.
 
-The feed is ordered for you, not for everyone. Your reading order comes from what you open and how long you stay on a card, so two readers get different feeds and one reader gets a different feed tomorrow.
+The feed is ordered for you, not for everyone. Your reading order comes from what you open and how long you stay on a card, so two readers get different feeds and one reader gets a different feed tomorrow. Posts from before 2020 stay in the catalog and out of this feed.
 
 **Keys:** `j` / `↓` / `PageDown` = next, `k` / `↑` / `PageUp` = previous, `Enter` = open.
 
@@ -37,7 +37,7 @@ Each post scores as follows.
 - **Your taste**, up to 1.2 in each direction, from the topics and companies you have engaged with.
 - **A small daily shuffle**, inside ±0.35, seeded from a random id stored on this device and the local date. That is what makes your feed differ from another reader's, and today's feed differ from tomorrow's. The same device gets the same order all day.
 
-Taste comes from four signals. Opening or saving a post counts most. Staying on a card for five seconds or more counts next. `Less like this` counts against the post's topics and company as strongly as an open counts for them, moves to the next card, and overrides anything else that card earned. Scrolling past quickly counts for nothing. A post's weight splits across its topics and counts in full for its company. Topic weights fade with a 21-day half-life, so old interests drop out on their own. `Reset learned taste` under `you` clears them.
+Taste comes from four signals. Opening or saving a post counts most. Staying on a card for five seconds or more counts next. `Less like this` counts against the post's topics and company as strongly as an open counts for them, moves to the next card, and overrides anything else that card earned. Scrolling past quickly counts for nothing. A post's weight splits across its topics and counts in full for its company. Topic weights fade with a 21-day half-life, so old interests drop out on their own. `Clear what the feed learned` under `you` clears them.
 
 Follows and mutes are explicit and never fade. A followed topic or company scores at full taste. A muted one is removed from the feed, the count, and the `new to you` slot; saved posts stay in `saved`.
 
@@ -49,8 +49,8 @@ Two things to know when changing the vocabulary. Topics are tagged in the browse
 
 - **Frontend:** Preact + Vite + TypeScript (`src/`). Static site, no backend.
 - **Ranking:** `src/rank.ts` is pure. It takes the catalog, the stored taste, the read ids, the clock, the local day, and your follows and mutes, and returns the order. `src/App.tsx` owns storage, search, and the dwell timer.
-- **Data:** `public/articles.json` is the index the page fetches first (id, company, title, date, excerpt, read time, Hacker News points, and topic tags). Each five-bullet short is `public/shorts/<id>.json`, fetched when that card is near. `public/shorts.json` is the same shorts in one file so the next collect can merge them; the page does not request it. The same run writes `public/feed.xml`, an Atom feed of the 50 newest posts, linked as `rss` in the header.
-- **Install:** `public/manifest.webmanifest` and `public/icon.svg` make the site installable from the browser. `public/sw.js` serves the cached copy and refreshes it in the background. It is registered in production builds only, so a repeat visit paints from the last catalog while a newer one loads behind it. Publisher pages still need a connection. Opening the folder from disk needs `npm run build:file`, which inlines the catalog. `npm run build` is the web build and does not.
+- **Data:** `public/articles.json` is the index the page fetches first (id, company, title, date, excerpt, read time, Hacker News points, and topic tags). Each five-bullet short is `public/shorts/<id>.json`, fetched when that card is near. The collector keeps the same shorts in `data/shorts.json` as its checkpoint. That file is not deployed. The Action cache holds it between runs, and the copy already on Pages is only a fallback until the cache is warm. The same run writes `public/feed.xml`, an Atom feed of the 50 newest posts, linked as `rss` in the header.
+- **Install:** `public/manifest.webmanifest` and `public/icon.svg` make the site installable from the browser. `public/sw.js` serves the app shell from cache and refreshes it in the background. `articles.json` and `shorts/<id>.json` are network-first, with the cache only if the network fails, so a return visit does not mix a new catalog with shorts from an older deploy. It is registered in production builds only. Publisher pages still need a connection. Opening the folder from disk needs `npm run build:file`, which inlines the catalog. `npm run build` is the web build and does not.
 - **Sources:** add or remove blogs in `feeds.json` (`{ "company": "...", "url": "..." }`). If a company posts a lot of marketing, add its name to the `MIXED` list in `scripts/collect.ts`.
 - **Deploy:** GitHub Actions (`.github/workflows/update.yml`) collects, builds, and publishes to GitHub Pages on push to `main`, every 6 hours, or manually.
 - **Requires:** Node 26 or newer.
@@ -65,7 +65,7 @@ npm run dev       # start the app
 
 Other commands: `npm run build` (type-check and production build), `npm run check` (self-checks for the feed filter and the ranker), and `npx tsx scripts/collect.ts --check` or `npx tsx src/rank.check.ts` to run either check alone.
 
-The reader remembers four keys in `localStorage`. `read-ids` holds the posts you opened. `saved-ids` holds the posts you saved, listed under `saved` in the header. `taste` holds your topic and company weights, the install id, and the last decay timestamp. `prefs` holds your follows and mutes as `t:<topic>` and `c:<company>` keys. Export writes all four to one file; import replaces them and reloads.
+The reader remembers four keys in `localStorage`. `read-ids` holds the posts you opened. `saved-ids` holds the posts you saved, listed under `saved` in the header. `taste` holds your topic and company weights, the install id, and the last decay timestamp. `prefs` holds your follows and mutes as `t:<topic>` and `c:<company>` keys. Sync to another device writes follows, mutes, saved posts, and taste into a URL hash. Opening the link merges them into this browser. Read marks stay on the device. A mute on either side stays muted, and the stronger taste weight wins.
 
 ## License
 

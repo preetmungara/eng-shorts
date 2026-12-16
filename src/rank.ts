@@ -41,6 +41,11 @@ const TOPICS: [string, RegExp][] = [
 ];
 
 export const TOPIC_NAMES = TOPICS.map(([topic]) => topic);
+export const FEED_FROM = '2020-01-01';
+
+export function inDefaultFeed(date: string): boolean {
+  return date >= FEED_FROM;
+}
 
 export type Taste = { v: 1; id: string; at: number; w: Record<string, number> };
 export type Prefs = { follow: string[]; mute: string[] };
@@ -91,6 +96,16 @@ export function parseTaste(raw: string | null, now: number, newId: () => string)
     w[k] = clamp(val);
   }
   return decay({ v: 1, id, at, w }, now);
+}
+
+export function mergeSync(local: { taste: Taste; prefs: Prefs; saved: string[] }, incoming: { taste: Taste; prefs: Prefs; saved: string[] }): { taste: Taste; prefs: Prefs; saved: string[] } {
+  const w = { ...local.taste.w };
+  for (const [k, v] of Object.entries(incoming.taste.w)) {
+    if (Math.abs(v) > Math.abs(w[k] ?? 0)) w[k] = v;
+  }
+  const mute = [...new Set([...local.prefs.mute, ...incoming.prefs.mute])];
+  const follow = [...new Set([...local.prefs.follow, ...incoming.prefs.follow])].filter((k) => !mute.includes(k));
+  return { taste: { v: 1, id: local.taste.id, at: Date.now(), w }, prefs: { follow, mute }, saved: [...new Set([...local.saved, ...incoming.saved])] };
 }
 
 export function parsePrefs(raw: string | null): Prefs {

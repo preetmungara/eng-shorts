@@ -14,7 +14,7 @@ A post that should have been dropped shows up in the reader. A marketing or bloc
 - File: `scripts/collect.ts`
 - Function: `keep`
 - Constants the check loads with it: `MIXED`, `HARD_BLOCK`, `MARKETING`, `TECH`, `GENERIC`
-- Last confirmed the check describes that code: commit `1b4e6340283d9b77a8838d0f98aa7301a89fc4b0`, extracted-source hash `100dd48addad7bc4`
+- Last confirmed the check describes that code: extracted-source hash `a66d1766d35b6b55`. Stripe is still mixed and Netflix is still trusted. Discord, Confluent, Zoom, and eBay left `MIXED` because their feeds were removed. The keep formula is unchanged.
 - Representatives locked by the check: Stripe is mixed, Netflix is trusted
 
 Move the sync commit and the hash forward (`SYNC` and `SOURCE` in `check.mjs`, and the line above) only after you re-read `keep()` at the new commit and the check still describes it. A pass on a stale reading is not a pass on the new code.
