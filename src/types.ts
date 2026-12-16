@@ -8,5 +8,18 @@ export type Article = {
   readMins?: number;
   hnPoints?: number;
   tags?: string[];
-  short?: { tldr: string[]; idea: string; tags: string[]; model: string; v: number; thin?: boolean; tries?: number };
+  short?: {
+    tldr: string[];
+    idea: string;
+    tags: string[];
+    topicTags?: string[];
+    wowNumber?: string;
+    verdict?: { choice: string; tradeoff: string; counterArgument: string };
+    steal?: string;
+    plain?: string;
+    model: string;
+    v: number;
+    thin?: boolean;
+    tries?: number;
+  };
 };

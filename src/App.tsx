@@ -7,6 +7,7 @@ const READ_KEY = 'read-ids';
 const SAVED_KEY = 'saved-ids';
 const TASTE_KEY = 'taste';
 const PREFS_KEY = 'prefs';
+const EXPLAIN_KEY = 'explain';
 const MAX_RESULTS = 50;
 const BATCH = 10;
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -118,6 +119,7 @@ export function App() {
   const [topic, setTopic] = useState('');
   const [prefQuery, setPrefQuery] = useState('');
   const [syncHref, setSyncHref] = useState('');
+  const [explain, setExplain] = useState(() => localStorage.getItem(EXPLAIN_KEY) === '1');
   const feed = useRef<HTMLElement>(null);
   const nav = useRef<HTMLInputElement>(null);
   const savedDialog = useRef<HTMLDialogElement>(null);
@@ -365,6 +367,7 @@ export function App() {
             <a class="pill" href="feed.xml" title="Subscribe in a feed reader">rss</a>
             <button class="pill" onClick={() => { closeNav(); searchDialog.current?.showModal(); }}>search</button>
             <button class="pill" onClick={() => { closeNav(); refreshSync(); youDialog.current?.showModal(); }}>you</button>
+            <button class="pill" aria-pressed={explain} onClick={() => { closeNav(); const next = !explain; setExplain(next); localStorage.setItem(EXPLAIN_KEY, next ? '1' : '0'); }}>Explain simply</button>
             <button class="pill" onClick={() => { closeNav(); savedDialog.current?.showModal(); }}>saved{saved.size ? ` ${saved.size}` : ''}</button>
           </div>
         </div>
@@ -380,6 +383,7 @@ export function App() {
                 <span>{ago(a.date)}</span>
                 {a.readMins ? <span>{a.readMins} min</span> : null}
                 {a.hnPoints !== undefined ? <span>{a.hnPoints.toLocaleString('en-US')} pts</span> : null}
+                {!explain && short?.wowNumber ? <span>{short.wowNumber}</span> : null}
                 {read.has(a.id) && <span class="tag">read</span>}
                 {why && <span class="tag">{why}</span>}
               </p>
@@ -388,12 +392,15 @@ export function App() {
                   {a.title}
                 </a>
               </h2>
-              {short ? (
+              {explain && short?.plain ? (
+                <p class="excerpt">{short.plain}</p>
+              ) : short ? (
                 <div class="short">
                   <p class="idea">{short.idea}</p>
                   <ul class="tldr">
                     {short.tldr.map((line, i) => <li key={i}>{line}</li>)}
                   </ul>
+                  {short.steal && <p class="steal">{short.steal}</p>}
                 </div>
               ) : a.excerpt && <p class="excerpt">{a.excerpt}</p>}
               <a class="cta" href={a.url} target="_blank" rel="noopener" onClick={() => markRead(a)}>{readOn(a.url)}</a>

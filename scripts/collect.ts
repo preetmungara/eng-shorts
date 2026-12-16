@@ -16,7 +16,7 @@ type Item = Parser.Item & { summary?: string; 'content:encoded'?: string; 'conte
 
 const parser = new Parser<{}, Item>();
 const fullByUrl = new Map<string, string>();
-const PROMPT_V = 2;
+const PROMPT_V = 3;
 const CHECKPOINT = 'data/shorts.json';
 const MODEL = 'gemini-3.1-flash-lite';
 const SHORT_CHARS = 16_000;
@@ -410,21 +410,63 @@ function needsShort(a: Article): boolean {
   return !a.short || a.short.v < PROMPT_V || !!a.short.thin;
 }
 
+function shortRank(a: Article): number {
+  if (a.short?.thin && a.short.v === 1) return 0;
+  if (!a.short) return 1;
+  if (a.short.v < PROMPT_V) return 2;
+  if (a.short.thin) return 3;
+  return 4;
+}
+
+function shortOrder(a: Article, b: Article): number {
+  return shortRank(a) - shortRank(b) || (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1);
+}
+
 function numbersIn(text: string): Set<string> {
   return new Set([...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, '')));
 }
 
-function parseShort(out: unknown, source: string): { tldr: string[]; idea: string; tags: string[] } | null {
+type ParsedShort = {
+  tldr: string[];
+  idea: string;
+  topicTags: string[];
+  wowNumber: string;
+  verdict: { choice: string; tradeoff: string; counterArgument: string };
+  steal: string;
+  plain: string;
+};
+
+function lineOf(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const text = v.trim();
+  const n = wordCount(text);
+  return n > 0 && n <= max ? text : null;
+}
+
+function parseShort(out: unknown, source: string): ParsedShort | null {
   if (typeof out !== 'object' || out === null) return null;
-  const o = out as { tldr?: unknown; idea?: unknown; tags?: unknown };
-  if (!Array.isArray(o.tldr) || o.tldr.length !== 5 || o.tldr.some((b) => typeof b !== 'string')) return null;
+  const o = out as { tldr?: unknown; idea?: unknown; topicTags?: unknown; wowNumber?: unknown; verdict?: unknown; steal?: unknown; plain?: unknown };
+  if (!Array.isArray(o.tldr) || o.tldr.length !== 3 || o.tldr.some((b) => typeof b !== 'string')) return null;
   const tldr = o.tldr.map((b) => b.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim());
-  if (tldr.some((b) => wordCount(b) > 25)) return null;
-  if (typeof o.idea !== 'string') return null;
-  if (!Array.isArray(o.tags) || o.tags.some((t) => typeof t !== 'string' || !TOPIC_NAMES.includes(t))) return null;
+  if (tldr.some((b) => wordCount(b) > 15)) return null;
+  const idea = lineOf(o.idea, 30);
+  if (!idea) return null;
+  if (!Array.isArray(o.topicTags) || o.topicTags.some((t) => typeof t !== 'string' || !TOPIC_NAMES.includes(t))) return null;
+  const wowNumber = typeof o.wowNumber === 'string' ? o.wowNumber.trim() : null;
+  if (wowNumber === null || wordCount(wowNumber) > 8) return null;
+  const verdictIn = o.verdict as { choice?: unknown; tradeoff?: unknown; counterArgument?: unknown } | null;
+  const choice = lineOf(verdictIn?.choice, 20);
+  const tradeoff = lineOf(verdictIn?.tradeoff, 20);
+  const counterArgument = lineOf(verdictIn?.counterArgument, 20);
+  if (!choice || !tradeoff || !counterArgument) return null;
+  const steal = lineOf(o.steal, 20);
+  if (!steal || !/^Steal this: .+ for .+/i.test(steal)) return null;
+  const plain = lineOf(o.plain, 80);
+  if (!plain) return null;
   const have = numbersIn(source);
-  for (const n of numbersIn(`${tldr.join(' ')} ${o.idea} ${o.tags.join(' ')}`)) if (!have.has(n)) return null;
-  return { tldr, idea: o.idea.trim(), tags: o.tags };
+  const said = `${tldr.join(' ')} ${idea} ${o.topicTags.join(' ')} ${wowNumber} ${choice} ${tradeoff} ${counterArgument} ${steal} ${plain}`;
+  for (const n of numbersIn(said)) if (!have.has(n)) return null;
+  return { tldr, idea, topicTags: o.topicTags, wowNumber, verdict: { choice, tradeoff, counterArgument }, steal, plain };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -478,11 +520,23 @@ async function gemini(prompt: string): Promise<unknown> {
           responseSchema: {
             type: 'OBJECT',
             properties: {
-              tldr: { type: 'ARRAY', minItems: 5, maxItems: 5, items: { type: 'STRING' } },
+              tldr: { type: 'ARRAY', minItems: 3, maxItems: 3, items: { type: 'STRING' } },
               idea: { type: 'STRING' },
-              tags: { type: 'ARRAY', items: { type: 'STRING', enum: TOPIC_NAMES } },
+              wowNumber: { type: 'STRING' },
+              verdict: {
+                type: 'OBJECT',
+                properties: {
+                  choice: { type: 'STRING' },
+                  tradeoff: { type: 'STRING' },
+                  counterArgument: { type: 'STRING' },
+                },
+                required: ['choice', 'tradeoff', 'counterArgument'],
+              },
+              steal: { type: 'STRING' },
+              plain: { type: 'STRING' },
+              topicTags: { type: 'ARRAY', items: { type: 'STRING', enum: TOPIC_NAMES } },
             },
-            required: ['tldr', 'idea', 'tags'],
+            required: ['tldr', 'idea', 'wowNumber', 'verdict', 'steal', 'plain', 'topicTags'],
           },
           thinkingConfig: { thinkingLevel: 'MINIMAL', includeThoughts: false },
         },
@@ -503,9 +557,22 @@ async function gemini(prompt: string): Promise<unknown> {
 }
 
 function shortPrompt(a: Article, text: string): string {
-  return `Explain this engineering post like the reader is 5. Everyday words, short sentences. The 5 bullets together tell the whole post, in order, so someone who never opens the article still knows what was wrong, what they did, how, what changed, and why it matters. They open the article only to go deeper.
+  const existing = (a.tags ?? a.short?.tags)?.filter((tag) => TOPIC_NAMES.includes(tag)) ?? [];
+  const tags = existing.length ? `topicTags must be exactly: ${existing.join(', ')}.` : `topicTags must come only from: ${TOPIC_NAMES.join(', ')}.`;
+  return `Write for a working engineer who might ship this. No analogies, no "imagine", no vague praise.
 
-Return exactly 5 bullets, each ≤25 words. If you use a technical name from the text, say what it means in that same bullet. \`idea\` is one plain sentence with the point of the post. \`tags\` must come only from this list: ${TOPIC_NAMES.join(', ')}. Only use numbers and names that appear in the text. No marketing language.\n\n${a.title}\n\n${text}`;
+idea: one sentence, the design point.
+tldr: exactly 3 bullets, each at most 15 words, in order. Keep the source's numbers, system names, and design choices.
+wowNumber: the single most striking number in the post, with its unit if the text has one. Use "" if the post has no striking number.
+verdict.choice, verdict.tradeoff, verdict.counterArgument: one line each. choice is what they picked, tradeoff is what it cost, counterArgument is the strongest reason a reader might disagree.
+steal: one line, exactly "Steal this: <pattern> for <situation>".
+plain: the same post in everyday words, at most 80 words. This is the simple version, not the engineer version.
+${tags}
+Only use numbers and names that appear in the text. No marketing language.
+
+${a.title}
+
+${text}`;
 }
 
 async function shortSource(a: Article): Promise<{ text: string; thin: boolean }> {
@@ -531,7 +598,21 @@ async function writeShort(a: Article) {
       console.warn(`short invalid ${a.id}`);
       return;
     }
-    a.short = { tldr: parsed.tldr, idea: parsed.idea, tags: parsed.tags, model: MODEL, v: PROMPT_V, ...(thin && { thin: true, tries: (a.short?.tries ?? 0) + 1 }) };
+    const existing = (a.tags ?? a.short?.tags)?.filter((tag) => TOPIC_NAMES.includes(tag));
+    const topicTags = existing?.length ? existing : parsed.topicTags;
+    a.short = {
+      tldr: parsed.tldr,
+      idea: parsed.idea,
+      tags: topicTags,
+      topicTags,
+      ...(parsed.wowNumber && { wowNumber: parsed.wowNumber }),
+      verdict: parsed.verdict,
+      steal: parsed.steal,
+      plain: parsed.plain,
+      model: MODEL,
+      v: PROMPT_V,
+      ...(thin && { thin: true, tries: (a.short?.tries ?? 0) + 1 }),
+    };
     console.log(`short ok ${a.company} — ${a.title}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -558,7 +639,7 @@ async function addShorts(articles: Article[]) {
   }
   const raw = Number(process.env.MAX_SHORTS ?? 400);
   const cap = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 400;
-  const todo = articles.filter(needsShort).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1)).slice(0, cap);
+  const todo = articles.filter(needsShort).sort(shortOrder).slice(0, cap);
   console.log(`shorts ${todo.length}`);
   try {
     await eachLimited(todo, SHORT_CONCURRENCY, writeShort);
@@ -645,18 +726,26 @@ if (process.argv.includes('--check')) {
 
   const source = 'The fleet grew to 40 nodes and cut p99 from 120 ms to 30 ms.';
   const good = {
-    tldr: ['Grew the fleet to 40 nodes.', 'Cut p99 from 120 ms to 30 ms.', 'Kept the change behind one flag.', 'Shipped it in one region first.', 'Measured the drop before the rollout.'],
+    tldr: ['Grew the fleet to 40 nodes.', 'Cut p99 from 120 ms to 30 ms.', 'Shipped one region first.'],
     idea: 'A smaller fleet change cut p99 to 30 ms.',
-    tags: ['infra', 'performance'],
+    topicTags: ['infra', 'performance'],
+    wowNumber: '30 ms',
+    verdict: { choice: 'Ship in one region first.', tradeoff: 'The other regions waited.', counterArgument: 'A flag would have been safer.' },
+    steal: 'Steal this: one-region rollout for a p99 cut.',
+    plain: 'They grew the fleet to 40 nodes and cut the slow requests from 120 ms to 30 ms.',
   };
   if (!parseShort(good, source)) throw new Error('valid short rejected');
-  if (parseShort({ ...good, tags: ['nope'] }, source)) throw new Error('bad tag accepted');
+  if (parseShort({ ...good, topicTags: ['nope'] }, source)) throw new Error('bad tag accepted');
   if (parseShort({ ...good, tldr: ['only one'] }, source)) throw new Error('wrong bullet count accepted');
   if (parseShort({ ...good, idea: 'It handled 999 requests.' }, source)) throw new Error('invented number accepted');
-  const tooLong = Array.from({ length: 26 }, () => 'word').join(' ');
-  if (parseShort({ ...good, tldr: [tooLong, 'b', 'c', 'd', 'e'] }, source)) throw new Error('26-word bullet accepted');
-  const edge = Array.from({ length: 25 }, () => 'word').join(' ');
-  if (!parseShort({ ...good, tldr: [edge, 'b', 'c', 'd', 'e'] }, source)) throw new Error('25-word bullet rejected');
+  if (parseShort({ ...good, wowNumber: '999 nodes' }, source)) throw new Error('invented wow number accepted');
+  if (parseShort({ ...good, verdict: { ...good.verdict, tradeoff: 'It cost 999 nodes.' } }, source)) throw new Error('invented verdict number accepted');
+  if (parseShort({ ...good, plain: 'They cut it to 999 ms.' }, source)) throw new Error('invented plain number accepted');
+  if (parseShort({ ...good, steal: 'Copy the rollout for a p99 cut.' }, source)) throw new Error('steal without the prefix accepted');
+  const tooLong = Array.from({ length: 16 }, () => 'word').join(' ');
+  if (parseShort({ ...good, tldr: [tooLong, 'b', 'c'] }, source)) throw new Error('16-word bullet accepted');
+  const edge = Array.from({ length: 15 }, () => 'word').join(' ');
+  if (!parseShort({ ...good, tldr: [edge, 'b', 'c'] }, source)) throw new Error('15-word bullet rejected');
 
   const post = draft('n', 'Acme', 'https://e.example/n', '2026-01-01T00:00:00.000Z');
   if (!needsShort(post)) throw new Error('missing short skipped');
@@ -664,6 +753,12 @@ if (process.argv.includes('--check')) {
   if (!needsShort({ ...post, short: { ...kept, thin: true, tries: 2 } })) throw new Error('thin short not retried');
   if (!needsShort({ ...post, short: { ...kept, v: PROMPT_V - 1 } })) throw new Error('old short kept');
   if (needsShort({ ...post, short: kept })) throw new Error('current short regenerated');
+  const thinFirst = [
+    { ...post, id: 'old', short: { ...kept, v: 1 } },
+    { ...post, id: 'new' },
+    { ...post, id: 'thin', short: { ...kept, v: 1, thin: true } },
+  ].sort(shortOrder);
+  if (thinFirst.map((a) => a.id).join() !== 'thin,new,old') throw new Error('thin v1 was not first');
   if (!sameShorts([post], [{ ...post }])) throw new Error('unchanged catalog looks changed');
   if (sameShorts([post], [{ ...post, short: kept }])) throw new Error('new short looks unchanged');
 

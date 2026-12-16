@@ -158,6 +158,11 @@ article.card {
   margin-top: 0.55rem;
 }
 
+.steal {
+  margin-top: 0.85rem;
+  color: var(--muted);
+}
+
 .cta {
   display: inline-block;
   margin-top: 1.5rem;
@@ -178,7 +183,8 @@ article.card {
 .is-read .title,
 .is-read .excerpt,
 .is-read .idea,
-.is-read .tldr {
+.is-read .tldr,
+.is-read .steal {
   opacity: 0.55;
 }
 
@@ -443,7 +449,7 @@ dialog.you[open] {
   color: var(--muted);
 }
 
-/* Short windows wrap the five points past one screen. Tighten there so a card still snaps in one move. */
+/* Short windows wrap the bullets past one screen. Tighten there so a card still snaps in one move. */
 @media (max-height: 800px), (max-width: 720px) {
   .card {
     padding: 3.25rem 1.5rem 2.4rem;
