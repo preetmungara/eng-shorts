@@ -64,6 +64,12 @@ function hash01(s: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+export function hueOf(company: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < company.length; i++) h = Math.imul(h ^ company.charCodeAt(i), 16777619);
+  return (h >>> 0) % 360;
+}
+
 function clamp(v: number): number {
   return v > CLAMP ? CLAMP : v < -CLAMP ? -CLAMP : v;
 }

@@ -36,7 +36,9 @@ jobs:
       # ponytail: actions cache, data branch if a run starts with no checkpoint
       - uses: actions/cache@v4
         with:
-          path: data/shorts.json
+          path: |
+            data/shorts.json
+            public/p
           key: shorts-checkpoint-${{ github.run_id }}
           restore-keys: |
             shorts-checkpoint-
@@ -51,6 +53,10 @@ jobs:
         run: npm run collect
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - if: steps.collect.outputs.changed == 'true'
+        run: npm run pages
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
       - if: steps.collect.outputs.changed == 'true'
         run: npm run build
       - if: steps.collect.outputs.changed == 'true'

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { LESS, OPEN, TOPIC_NAMES, inDefaultFeed, learn, mergeSync, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf, type Prefs, type Ranked } from './rank';
+import { LESS, OPEN, TOPIC_NAMES, hueOf, inDefaultFeed, learn, mergeSync, parsePrefs, parseTaste, rankFeed, signalOf, topicsOf, type Prefs, type Ranked } from './rank';
 import { packSync, unpackSync } from './sync';
 import type { Article } from './types';
 
@@ -53,10 +53,13 @@ function loadIds(key: string): Set<string> {
   }
 }
 
-function hueOf(company: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < company.length; i++) h = Math.imul(h ^ company.charCodeAt(i), 16777619);
-  return (h >>> 0) % 360;
+function pageUrl(id: string): string {
+  const url = new URL(location.href);
+  const dir = url.pathname.endsWith('/') ? url.pathname : url.pathname.replace(/\/[^/]*$/, '/');
+  url.pathname = `${dir}p/${id}/`;
+  url.search = '';
+  url.hash = '';
+  return url.href;
 }
 
 function readOn(url: string): string {
@@ -120,6 +123,7 @@ export function App() {
   const [prefQuery, setPrefQuery] = useState('');
   const [syncHref, setSyncHref] = useState('');
   const [explain, setExplain] = useState(() => localStorage.getItem(EXPLAIN_KEY) === '1');
+  const [copied, setCopied] = useState('');
   const feed = useRef<HTMLElement>(null);
   const nav = useRef<HTMLInputElement>(null);
   const savedDialog = useRef<HTMLDialogElement>(null);
@@ -127,6 +131,7 @@ export function App() {
   const youDialog = useRef<HTMLDialogElement>(null);
   const shown = useRef({ i: 0, ms: 0, since: performance.now() });
   const pending = useRef(new Set<string>());
+  const focusId = useRef(new URLSearchParams(location.search).get('post'));
 
   const refreshSync = () => {
     packSync(taste, parsePrefs(localStorage.getItem(PREFS_KEY)), [...loadIds(SAVED_KEY)])
@@ -217,7 +222,31 @@ export function App() {
     setIndex(0);
   };
 
-  useEffect(() => feed.current?.scrollTo(0, 0), [cards]);
+  useEffect(() => {
+    if (focusId.current) return;
+    feed.current?.scrollTo(0, 0);
+  }, [cards]);
+
+  useEffect(() => {
+    const id = focusId.current;
+    if (!id || !cards) return;
+    const i = cards.findIndex((c) => c.article.id === id);
+    if (i < 0) { focusId.current = null; return; }
+    if (limit < i + 1) { setLimit(i + 1); return; }
+    setIndex(i);
+    feed.current?.children[i]?.scrollIntoView({ behavior: 'auto' });
+    focusId.current = null;
+  }, [cards, limit]);
+
+  useEffect(() => {
+    if (focusId.current || !cards?.length) return;
+    const id = cards[Math.min(index, cards.length - 1)]?.article.id;
+    if (!id) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get('post') === id) return;
+    url.searchParams.set('post', id);
+    history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, [cards, index]);
 
   useEffect(() => {
     const onPointer = (e: PointerEvent) => {
@@ -288,6 +317,19 @@ export function App() {
     setSaved(next);
     localStorage.setItem(SAVED_KEY, JSON.stringify([...next]));
     refreshSync();
+  };
+
+  const share = async (a: Article) => {
+    const link = pageUrl(a.id);
+    const navShare = navigator.share?.bind(navigator);
+    if (navShare) {
+      try { await navShare({ title: a.title, url: link }); return; } catch (err) { if (err instanceof Error && err.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(a.id);
+      setTimeout(() => setCopied((cur) => cur === a.id ? '' : cur), 1500);
+    } catch {}
   };
 
   const less = (a: Article, i: number) => {
@@ -411,6 +453,7 @@ export function App() {
                 <button class="pill" disabled={settled.get(a.id) === LESS} onClick={() => less(a, i)}>
                   {settled.get(a.id) === LESS ? 'Showing less' : 'Less like this'}
                 </button>
+                <button class="pill" onClick={() => share(a)}>{copied === a.id ? 'Copied' : 'Share'}</button>
               </div>
             </div>
           </article>
